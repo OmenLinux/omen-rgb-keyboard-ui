@@ -1750,6 +1750,12 @@ button:focus-visible,
   text-overflow: ellipsis;
 }
 
+.fan-curve-inline__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .fan-curve-inline__open {
   flex-shrink: 0;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -2294,6 +2300,14 @@ button:focus-visible,
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.4);
+}
+
+.chassis__readout-max {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.38);
 }
 
 @keyframes fan-spin {

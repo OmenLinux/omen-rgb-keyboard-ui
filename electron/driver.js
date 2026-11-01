@@ -37,11 +37,14 @@ const READABLE = new Set([
 const FAN_READABLE = new Set([
   "cpu_fan_rpm",
   "gpu_fan_rpm",
+  "max_rpm",
   "max_fan",
   "thermal_profile",
   "fan_curve",
+  "gpu_fan_curve",
   "fan_curve_enable",
   "fan_temp_zone",
+  "gpu_fan_temp_zone",
   "power_limits",
 ]);
 
@@ -49,8 +52,10 @@ const FAN_WRITABLE = new Set([
   "max_fan",
   "thermal_profile",
   "fan_curve",
+  "gpu_fan_curve",
   "fan_curve_enable",
   "fan_temp_zone",
+  "gpu_fan_temp_zone",
   "power_limits",
 ]);
 
@@ -171,6 +176,28 @@ function getDriverStatus() {
   };
 }
 
+const SYSFS_MAX = 4096;
+
+function readCapped(target) {
+  const fd = fs.openSync(target, "r");
+  try {
+    const buf = Buffer.alloc(SYSFS_MAX);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.toString("utf8", 0, n).replace(/\0/g, "").trim();
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function writeCapped(target, value) {
+  const text = String(value ?? "");
+  if (text.length > SYSFS_MAX) {
+    return { ok: false, error: "Value is too long" };
+  }
+  fs.writeFileSync(target, text, { encoding: "utf8", flag: "w" });
+  return { ok: true };
+}
+
 function trySysfsWrite(relName, value) {
   if (typeof relName !== "string" || !relName) {
     return { ok: false, error: "Invalid sysfs target" };
@@ -186,8 +213,7 @@ function trySysfsWrite(relName, value) {
       return { ok: false, error: "Invalid path" };
     }
     try {
-      fs.writeFileSync(target, String(value), { encoding: "utf8", flag: "w" });
-      return { ok: true };
+      return writeCapped(target, value);
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
     }
@@ -201,8 +227,7 @@ function trySysfsWrite(relName, value) {
     return { ok: false, error: "Invalid path" };
   }
   try {
-    fs.writeFileSync(target, String(value), { encoding: "utf8", flag: "w" });
-    return { ok: true };
+    return writeCapped(target, value);
   } catch (e) {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }
@@ -223,8 +248,7 @@ function trySysfsRead(relName) {
       return { ok: false, error: "Invalid path" };
     }
     try {
-      const value = fs.readFileSync(target, { encoding: "utf8" }).trim();
-      return { ok: true, value };
+      return { ok: true, value: readCapped(target) };
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
     }
@@ -238,8 +262,7 @@ function trySysfsRead(relName) {
     return { ok: false, error: "Invalid path" };
   }
   try {
-    const value = fs.readFileSync(target, { encoding: "utf8" }).trim();
-    return { ok: true, value };
+    return { ok: true, value: readCapped(target) };
   } catch (e) {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }

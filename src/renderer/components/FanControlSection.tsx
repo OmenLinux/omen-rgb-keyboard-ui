@@ -23,7 +23,7 @@ const DEFAULT_CURVE: { temp: number; pct: number }[] = [
 type CurvePoint = { temp: number; pct: number };
 
 const T_AXIS_LO = 20;
-const T_AXIS_HI = 110;
+const T_AXIS_HI = 120;
 
 const VB_W = 360;
 const VB_H = 200;
@@ -42,21 +42,64 @@ function parseCurveStringToPoints(s: string | null): CurvePoint[] {
   if (s == null) return [...DEFAULT_CURVE];
   const t = s.trim();
   if (!t || t.startsWith("(")) return [...DEFAULT_CURVE];
-  const parts = t.split(/\s+/);
+  const parts = t.split(/\s+/).slice(0, 8);
   const out: CurvePoint[] = [];
   for (const p of parts) {
-    const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(p);
+    const m = /^(\d{1,3}):(\d{1,3})$/.exec(p);
     if (!m) continue;
     const temp = Number(m[1]);
     const pct = Number(m[2]);
     if (!Number.isFinite(temp) || !Number.isFinite(pct)) continue;
+    if (temp < 0 || temp > 120 || pct < 0 || pct > 100) continue;
     out.push({ temp, pct });
   }
   return out.length >= 2 ? out : [...DEFAULT_CURVE];
 }
 
 function serializeCurvePoints(pts: CurvePoint[]): string {
-  return pts.map((p) => `${Math.round(p.temp)}:${Math.round(p.pct)}`).join(" ");
+  return pts
+    .slice(0, 8)
+    .map((p) => `${clamp(Math.round(p.temp), 0, 120)}:${clamp(Math.round(p.pct), 0, 100)}`)
+    .join(" ");
+}
+
+function parseMaxRpm(s: string | null): { cpu: number | null; gpu: number | null } {
+  if (!s) return { cpu: null, gpu: null };
+  const t = s.trim();
+  if (!t || t.toLowerCase() === "unknown") return { cpu: null, gpu: null };
+  const m = /^(\d+)\s+(\d+)$/.exec(t);
+  if (!m) return { cpu: null, gpu: null };
+  const cpu = Number(m[1]);
+  const gpu = Number(m[2]);
+  const ok = (n: number) => Number.isFinite(n) && n >= 1000 && n <= 20000;
+  return { cpu: ok(cpu) ? cpu : null, gpu: ok(gpu) ? gpu : null };
+}
+
+function gpuCurveFollowsCpu(s: string | null): boolean {
+  if (s == null) return true;
+  const t = s.trim().toLowerCase();
+  return !t || t === "(cpu)" || t.startsWith("(");
+}
+
+function percentToRpm(pct: number, maxRpm: number): number {
+  if (pct >= 100) return maxRpm;
+  if (pct <= 0) return 0;
+  return Math.round((pct * maxRpm) / 100 / 100) * 100;
+}
+
+function formatFanSpeed(pct: number, maxRpm: number | null): string {
+  if (pct <= 0) return "Off";
+  if (!maxRpm) return pct >= 100 ? "Max" : `${Math.round(pct)}%`;
+  if (pct >= 100) return `${formatRpm(maxRpm)} max`;
+  return `${formatRpm(percentToRpm(pct, maxRpm))} RPM`;
+}
+
+/** Keep chart points on 100 RPM steps once the fan's max is known. */
+function snapPct(pct: number, maxRpm: number | null): number {
+  const rounded = clamp(Math.round(pct), 0, 100);
+  if (!maxRpm || rounded <= 0 || rounded >= 100) return rounded;
+  const rpm = Math.round((rounded * maxRpm) / 100 / 100) * 100;
+  return clamp(Math.round((rpm * 100) / maxRpm), 1, 99);
 }
 
 function parseFanCurve(s: string): { ok: true } | { ok: false; error: string } {
@@ -67,7 +110,7 @@ function parseFanCurve(s: string): { ok: true } | { ok: false; error: string } {
     return { ok: false, error: "Use 2–8 pairs: temperature °C and fan %." };
   }
   for (const p of parts) {
-    const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(p);
+    const m = /^(\d{1,3}):(\d{1,3})$/.exec(p);
     if (!m) return { ok: false, error: "Each step needs a temperature and fan percent." };
     const temp = Number(m[1]);
     const pct = Number(m[2]);
@@ -75,7 +118,7 @@ function parseFanCurve(s: string): { ok: true } | { ok: false; error: string } {
       return { ok: false, error: "Invalid numbers in curve." };
     }
     if (pct < 0 || pct > 100) return { ok: false, error: "Fan percent must be 0–100." };
-    if (temp < 0 || temp > 150) return { ok: false, error: "Temperature must be 0–150 °C." };
+    if (temp < 0 || temp > 120) return { ok: false, error: "Temperature must be 0–120 °C." };
   }
   return { ok: true };
 }
@@ -90,10 +133,10 @@ function pctToY(p: number) {
   return PAD_T + (1 - pc / 100) * PLOT_H;
 }
 
-function xyToModel(x: number, y: number): CurvePoint {
+function xyToModel(x: number, y: number, maxRpm: number | null): CurvePoint {
   const temp = Math.round(T_AXIS_LO + ((x - PAD_L) / PLOT_W) * (T_AXIS_HI - T_AXIS_LO));
   const pct = Math.round((1 - (y - PAD_T) / PLOT_H) * 100);
-  return { temp: clamp(temp, 0, 150), pct: clamp(pct, 0, 100) };
+  return { temp: clamp(temp, 0, 120), pct: snapPct(pct, maxRpm) };
 }
 
 function polylineFixedAxis(pts: CurvePoint[]): string {
@@ -117,13 +160,12 @@ function parseRpm(driverRaw: string): number | null {
 }
 
 /** Map RPM to one full spin duration in seconds. Higher RPM → faster. */
-function rpmToSpinSeconds(rpm: number | null, maxFan: boolean): number | null {
-  if (rpm == null) return null;
-  if (rpm <= 0) return null;
-  const effective = maxFan ? Math.max(rpm, 4800) : rpm;
-  const capped = Math.min(7000, Math.max(400, effective));
-  // ~2.8s at idle, ~0.18s near max — readable but still lively
-  return 2.8 - ((capped - 400) / (7000 - 400)) * (2.8 - 0.18);
+function rpmToSpinSeconds(rpm: number | null, boostCeiling: number | null): number | null {
+  if (rpm == null || rpm <= 0) return null;
+  const effective = boostCeiling != null ? Math.max(rpm, boostCeiling) : rpm;
+  const capHi = Math.max(7000, boostCeiling ?? 0);
+  const capped = Math.min(capHi, Math.max(400, effective));
+  return 2.8 - ((capped - 400) / (capHi - 400)) * (2.8 - 0.18);
 }
 
 function formatRpm(rpm: number | null): string {
@@ -159,6 +201,8 @@ function IntakeFan({
 type ChassisUndersideProps = {
   cpuRaw: string;
   gpuRaw: string;
+  cpuMaxRpm: number | null;
+  gpuMaxRpm: number | null;
   maxFan: boolean;
   cpuTempC: number | null;
   gpuTempC: number | null;
@@ -168,6 +212,8 @@ type ChassisUndersideProps = {
 function ChassisUnderside({
   cpuRaw,
   gpuRaw,
+  cpuMaxRpm,
+  gpuMaxRpm,
   maxFan,
   cpuTempC,
   gpuTempC,
@@ -175,8 +221,8 @@ function ChassisUnderside({
 }: ChassisUndersideProps) {
   const cpuRpm = parseRpm(cpuRaw);
   const gpuRpm = parseRpm(gpuRaw);
-  const cpuSpin = rpmToSpinSeconds(cpuRpm, maxFan);
-  const gpuSpin = rpmToSpinSeconds(gpuRpm, maxFan);
+  const cpuSpin = rpmToSpinSeconds(cpuRpm, maxFan ? cpuMaxRpm : null);
+  const gpuSpin = rpmToSpinSeconds(gpuRpm, maxFan ? gpuMaxRpm : null);
   const bars = [1, 2, 3, 4];
 
   return (
@@ -225,6 +271,9 @@ function ChassisUnderside({
               <span className="chassis__readout-value">{formatRpm(cpuRpm)}</span>
               <span className="chassis__readout-unit">RPM</span>
             </div>
+            {cpuMaxRpm != null ? (
+              <span className="chassis__readout-max">max {formatRpm(cpuMaxRpm)}</span>
+            ) : null}
           </div>
           <span className="chassis__brand" aria-hidden>
             OMEN
@@ -240,6 +289,9 @@ function ChassisUnderside({
               <span className="chassis__readout-value">{formatRpm(gpuRpm)}</span>
               <span className="chassis__readout-unit">RPM</span>
             </div>
+            {gpuMaxRpm != null ? (
+              <span className="chassis__readout-max">max {formatRpm(gpuMaxRpm)}</span>
+            ) : null}
           </div>
         </div>
 
@@ -268,25 +320,33 @@ function clientToSvg(svg: SVGSVGElement, clientX: number, clientY: number) {
 type FanCurveModalProps = {
   open: boolean;
   titleId: string;
+  title: string;
+  subtitle: string;
   curvePoints: CurvePoint[];
   setCurvePoints: Dispatch<SetStateAction<CurvePoint[]>>;
+  maxRpm: number | null;
   canDriveFan: boolean;
   gradId: string;
   onCancel: () => void;
   onDone: () => void;
   onApply: () => void;
+  onFollowCpu?: () => void;
 };
 
 function FanCurveModal({
   open,
   titleId,
+  title,
+  subtitle,
   curvePoints,
   setCurvePoints,
+  maxRpm,
   canDriveFan,
   gradId,
   onCancel,
   onDone,
   onApply,
+  onFollowCpu,
 }: FanCurveModalProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragIx = useRef<number>(-1);
@@ -305,7 +365,7 @@ function FanCurveModal({
       const i = dragIx.current;
       if (i < 0 || !svgRef.current) return;
       const { x, y } = clientToSvg(svgRef.current, e.clientX, e.clientY);
-      const m = xyToModel(x, y);
+      const m = xyToModel(x, y, maxRpm);
       setCurvePoints((prev) => {
         const next = [...prev];
         if (!next[i]) return prev;
@@ -313,7 +373,7 @@ function FanCurveModal({
         return next;
       });
     },
-    [setCurvePoints],
+    [setCurvePoints, maxRpm],
   );
 
   const endDrag = useCallback(() => {
@@ -341,9 +401,9 @@ function FanCurveModal({
       >
         <div className="fan-curve-modal__head">
           <h3 id={titleId} className="fan-curve-modal__title">
-            Fan curve
+            {title}
           </h3>
-          <p className="fan-curve-modal__sub">Drag points on the chart. Left = cooler, right = hotter, up = faster.</p>
+          <p className="fan-curve-modal__sub">{subtitle}</p>
         </div>
 
         <div className="fan-curve-modal__chart">
@@ -371,10 +431,10 @@ function FanCurveModal({
               />
             ))}
             <text x={PAD_L - 8} y={PAD_T + 4} fill="#8b8b93" fontSize="9" textAnchor="end">
-              100%
+              {maxRpm != null ? formatRpm(maxRpm) : "100%"}
             </text>
             <text x={PAD_L - 8} y={PAD_T + PLOT_H} fill="#8b8b93" fontSize="9" textAnchor="end">
-              0%
+              0
             </text>
             <text x={PAD_L} y={PAD_T + PLOT_H + 22} fill="#8b8b93" fontSize="9">
               {T_AXIS_LO}°C
@@ -415,7 +475,7 @@ function FanCurveModal({
           <div className="fan-curve-modal__legend-head" role="row">
             <span role="columnheader">#</span>
             <span role="columnheader">Temp</span>
-            <span role="columnheader">Fan</span>
+            <span role="columnheader">Speed</span>
             <span role="columnheader" />
           </div>
           {[...curvePoints]
@@ -430,7 +490,7 @@ function FanCurveModal({
                   {Math.round(p.temp)} °C
                 </span>
                 <span className="fan-curve-modal__legend-val" role="cell">
-                  {Math.round(p.pct)}%
+                  {formatFanSpeed(p.pct, maxRpm)}
                 </span>
                 <button
                   type="button"
@@ -453,13 +513,18 @@ function FanCurveModal({
               setCurvePoints((prev) => {
                 if (prev.length >= 8) return prev;
                 const midT = Math.round((T_AXIS_LO + T_AXIS_HI) / 2);
-                const midP = Math.round(prev.reduce((s, q) => s + q.pct, 0) / prev.length);
-                return [...prev, { temp: midT, pct: clamp(midP, 5, 95) }];
+                const midP = Math.round(prev.reduce((s, q) => s + q.pct, 0) / Math.max(prev.length, 1));
+                return [...prev, { temp: midT, pct: snapPct(midP, maxRpm) }];
               })
             }
           >
             Add point
           </button>
+          {onFollowCpu ? (
+            <button type="button" className="linkish" disabled={!canDriveFan} onClick={onFollowCpu}>
+              Follow CPU curve
+            </button>
+          ) : null}
           <div className="fan-curve-modal__actions-right">
             <button type="button" className="btn-outline btn-outline--sm" onClick={onCancel}>
               Cancel
@@ -503,11 +568,15 @@ export function FanControlSection({
 
   const [cpuRpm, setCpuRpm] = useState("—");
   const [gpuRpm, setGpuRpm] = useState("—");
+  const [cpuMaxRpm, setCpuMaxRpm] = useState<number | null>(null);
+  const [gpuMaxRpm, setGpuMaxRpm] = useState<number | null>(null);
   const [maxFan, setMaxFan] = useState(false);
   const [curveEnable, setCurveEnable] = useState(false);
-  const [curvePoints, setCurvePoints] = useState<CurvePoint[]>(() => [...DEFAULT_CURVE]);
-  const [curveModalOpen, setCurveModalOpen] = useState(false);
-  const curveSnapRef = useRef<CurvePoint[] | null>(null);
+  const [cpuPoints, setCpuPoints] = useState<CurvePoint[]>(() => [...DEFAULT_CURVE]);
+  const [gpuPoints, setGpuPoints] = useState<CurvePoint[]>(() => [...DEFAULT_CURVE]);
+  const [gpuFollowsCpu, setGpuFollowsCpu] = useState(true);
+  const [editTarget, setEditTarget] = useState<"cpu" | "gpu" | null>(null);
+  const [draftPoints, setDraftPoints] = useState<CurvePoint[]>(() => [...DEFAULT_CURVE]);
   const modalTitleId = useId();
   const gradId = useId().replace(/:/g, "");
 
@@ -518,20 +587,22 @@ export function FanControlSection({
     [onToast],
   );
 
-  const openCurveModal = useCallback(() => {
-    curveSnapRef.current = curvePoints.map((p) => ({ ...p }));
-    setCurveModalOpen(true);
-  }, [curvePoints]);
+  const openCurveModal = useCallback(
+    (target: "cpu" | "gpu") => {
+      const src = target === "gpu" && !gpuFollowsCpu ? gpuPoints : cpuPoints;
+      const copy = src.map((p) => ({ ...p }));
+      setDraftPoints(copy);
+      setEditTarget(target);
+    },
+    [cpuPoints, gpuFollowsCpu, gpuPoints],
+  );
 
   const cancelCurveModal = useCallback(() => {
-    if (curveSnapRef.current) setCurvePoints(curveSnapRef.current.map((p) => ({ ...p })));
-    curveSnapRef.current = null;
-    setCurveModalOpen(false);
+    setEditTarget(null);
   }, []);
 
   const doneCurveModal = useCallback(() => {
-    curveSnapRef.current = null;
-    setCurveModalOpen(false);
+    setEditTarget(null);
   }, []);
 
   const pullRpmsOnly = useCallback(async () => {
@@ -558,7 +629,18 @@ export function FanControlSection({
     const ce = await r("fan_curve_enable");
     if (ce !== null) setCurveEnable(ce === "1");
     const fc = await r("fan_curve");
-    if (fc != null) setCurvePoints(parseCurveStringToPoints(fc));
+    if (fc != null) setCpuPoints(parseCurveStringToPoints(fc));
+    const gc = await r("gpu_fan_curve");
+    if (gc != null) {
+      if (gpuCurveFollowsCpu(gc)) setGpuFollowsCpu(true);
+      else {
+        setGpuFollowsCpu(false);
+        setGpuPoints(parseCurveStringToPoints(gc));
+      }
+    }
+    const mx = parseMaxRpm(await r("max_rpm"));
+    setCpuMaxRpm(mx.cpu);
+    setGpuMaxRpm(mx.gpu);
   }, [sysfsRead, fanReady, pullRpmsOnly]);
 
   useEffect(() => {
@@ -626,16 +708,30 @@ export function FanControlSection({
   };
 
   const onApplyCurve = useCallback(() => {
-    const body = serializeCurvePoints(curvePoints);
+    const body = serializeCurvePoints(draftPoints);
     const parsed = parseFanCurve(body);
     if (!parsed.ok) {
       toast(parsed.error);
       return;
     }
-    void writeFan("fan_curve", body, "Fan curve saved");
-    curveSnapRef.current = null;
-    setCurveModalOpen(false);
-  }, [curvePoints, toast, writeFan]);
+    const target = editTarget === "gpu" ? "gpu_fan_curve" : "fan_curve";
+    const okMsg = editTarget === "gpu" ? "GPU fan curve saved" : "CPU fan curve saved";
+    void writeFan(target, body, okMsg);
+    setEditTarget(null);
+  }, [draftPoints, editTarget, toast, writeFan]);
+
+  const onGpuFollowCpu = useCallback(() => {
+    void writeFan("gpu_fan_curve", "cpu", "GPU fan follows the CPU curve");
+    setEditTarget(null);
+  }, [writeFan]);
+
+  const editingGpu = editTarget === "gpu";
+  const editMaxRpm = editingGpu ? gpuMaxRpm ?? cpuMaxRpm : cpuMaxRpm;
+  const editSubtitle = editingGpu
+    ? "GPU fan only. Drag a point up for a higher RPM. It uses the CPU temperature until a GPU sensor is available."
+    : gpuFollowsCpu
+      ? "CPU fan. The GPU fan uses this same curve until you give it one of its own."
+      : "CPU fan only. The GPU fan has its own curve.";
 
   if (embedded && (!status?.supported || !fanReady)) {
     return null;
@@ -686,6 +782,8 @@ export function FanControlSection({
         <ChassisUnderside
           cpuRaw={cpuRpm}
           gpuRaw={gpuRpm}
+          cpuMaxRpm={cpuMaxRpm}
+          gpuMaxRpm={gpuMaxRpm}
           maxFan={maxFan}
           cpuTempC={cpuTempC}
           gpuTempC={gpuTempC}
@@ -713,7 +811,13 @@ export function FanControlSection({
           <div className="fan-easy-row">
             <div className="fan-easy-copy">
               <span className="fan-easy-title">Custom fan speed</span>
-              <span className="fan-easy-sub">Use your own temperature curve</span>
+              <span className="fan-easy-sub">
+                {!curveEnable
+                  ? "Set a CPU curve, and a separate GPU curve if you want one"
+                  : gpuFollowsCpu
+                    ? "CPU curve also runs the GPU fan"
+                    : "CPU and GPU each have a curve"}
+              </span>
             </div>
             <button
               type="button"
@@ -729,9 +833,24 @@ export function FanControlSection({
 
           {curveEnable ? (
             <div className="fan-curve-inline">
-              <button type="button" className="fan-curve-inline__open" disabled={!canDriveFan} onClick={openCurveModal}>
-                Edit curve
-              </button>
+              <div className="fan-curve-inline__actions">
+                <button
+                  type="button"
+                  className="fan-curve-inline__open"
+                  disabled={!canDriveFan}
+                  onClick={() => openCurveModal("cpu")}
+                >
+                  Edit CPU curve
+                </button>
+                <button
+                  type="button"
+                  className="fan-curve-inline__open"
+                  disabled={!canDriveFan}
+                  onClick={() => openCurveModal("gpu")}
+                >
+                  Edit GPU curve
+                </button>
+              </div>
               <button type="button" className="linkish" disabled={!canDriveFan} onClick={onRestoreEc}>
                 Reset to automatic
               </button>
@@ -741,15 +860,19 @@ export function FanControlSection({
       </div>
 
       <FanCurveModal
-        open={curveModalOpen}
+        open={editTarget != null}
         titleId={modalTitleId}
-        curvePoints={curvePoints}
-        setCurvePoints={setCurvePoints}
+        title={editingGpu ? "GPU fan curve" : "CPU fan curve"}
+        subtitle={editSubtitle}
+        curvePoints={draftPoints}
+        setCurvePoints={setDraftPoints}
+        maxRpm={editMaxRpm}
         canDriveFan={canDriveFan}
         gradId={gradId}
         onCancel={cancelCurveModal}
         onDone={doneCurveModal}
         onApply={onApplyCurve}
+        onFollowCpu={editingGpu ? onGpuFollowCpu : undefined}
       />
     </>
   );

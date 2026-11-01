@@ -1,5 +1,8 @@
 node_modules/
 
+# ACPI table dumps (acpidump); do not commit
+/*.dat
+
 dist/
 out/
 release/
