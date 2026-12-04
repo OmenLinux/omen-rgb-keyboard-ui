@@ -67,6 +67,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 640,
     backgroundColor: "#0c0c0c",
+    icon: path.join(__dirname, "icon.png"),
     frame: false,
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 12, y: 12 },

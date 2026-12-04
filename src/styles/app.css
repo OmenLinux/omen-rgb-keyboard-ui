@@ -218,8 +218,8 @@ button:focus-visible,
   height: auto;
   display: block;
   object-fit: contain;
-  /* Soft red wash so logos read as wallpaper, not UI chrome */
-  filter: brightness(0) saturate(100%) invert(18%) sepia(94%) saturate(5000%) hue-rotate(346deg) brightness(0.95);
+  /* Dimmed so mascots read as wallpaper, not UI chrome */
+  filter: brightness(0.75);
 }
 
 @keyframes brand-drift {

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import hpOmenLogoUrl from "../assets/hp-omen-logo.png";
+import markUrl from "../assets/omenlinux-mark.svg";
 
 type Tile = {
   s: number;
@@ -7,7 +7,7 @@ type Tile = {
   r: number;
 };
 
-/** Scattered OMEN wordmarks — pairs with TuxMosaic for Hub-like wallpaper. */
+/** Scattered OmenLinux mascots — pairs with TuxMosaic for Hub-like wallpaper. */
 const TILES: Tile[] = [
   { s: 1.35, o: 0.95, r: -8 },
   { s: 1.1, o: 0.88, r: 10 },
@@ -52,7 +52,7 @@ export function BrandMosaic({ className }: Props) {
               } as CSSProperties
             }
           >
-            <img src={hpOmenLogoUrl} alt="" draggable={false} />
+            <img src={markUrl} alt="" draggable={false} />
           </li>
         ))}
       </ul>

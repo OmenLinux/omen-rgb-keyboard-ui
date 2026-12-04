@@ -52,12 +52,14 @@
       "package.json"
     ],
     "win": {
+      "icon": "electron/icon.png",
       "target": [
         "nsis"
       ],
       "artifactName": "${productName}-${version}-Setup.${ext}"
     },
     "linux": {
+      "icon": "electron/icon.png",
       "target": [
         "AppImage",
         "deb"

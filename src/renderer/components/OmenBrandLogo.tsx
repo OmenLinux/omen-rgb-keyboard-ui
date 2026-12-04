@@ -1,4 +1,4 @@
-import hpOmenLogoUrl from "../assets/hp-omen-logo.png";
+import markUrl from "../assets/omenlinux-mark.svg";
 
 type Props = {
   height?: number;
@@ -8,7 +8,7 @@ type Props = {
 export function OmenBrandLogo({ height = 22, className }: Props) {
   return (
     <img
-      src={hpOmenLogoUrl}
+      src={markUrl}
       alt=""
       aria-hidden
       draggable={false}

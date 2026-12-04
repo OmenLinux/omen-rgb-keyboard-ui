@@ -87,7 +87,7 @@ export function IntroOverlay({ onComplete }: Props) {
     >
       <div className="intro-screen__bg" aria-hidden />
       <div className="intro-screen__inner">
-        <OmenBrandLogo className="omen-brand-logo intro-screen__logo" height={52} />
+        <OmenBrandLogo className="omen-brand-logo intro-screen__logo" height={112} />
         <div className="intro-screen__copy">
           <h1 className="intro-screen__title">
             OMEN <span className="intro-screen__title-accent">Control</span>

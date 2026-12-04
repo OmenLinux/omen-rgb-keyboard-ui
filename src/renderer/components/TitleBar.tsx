@@ -7,7 +7,7 @@ export function TitleBar({ shell }: Props) {
   return (
     <header className="titlebar" id="titlebar">
       <div className="titlebar__brand">
-        <OmenBrandLogo className="omen-brand-logo" height={26} />
+        <OmenBrandLogo className="omen-brand-logo" height={30} />
         <span className="titlebar__title">
           OMEN <span className="titlebar__title-accent">Control</span>
         </span>
