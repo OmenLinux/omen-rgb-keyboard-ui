@@ -1,4 +1,5 @@
 const fs = require("fs");
+const windows = require("./driverWindows");
 const path = require("path");
 
 const SYSFS_BASE = "/sys/devices/platform/omen-rgb-keyboard/rgb_zones";
@@ -46,6 +47,9 @@ const FAN_READABLE = new Set([
   "fan_temp_zone",
   "gpu_fan_temp_zone",
   "power_limits",
+  // Windows service only; Linux reads these from hwmon.
+  "cpu_temp",
+  "gpu_temp",
 ]);
 
 const FAN_WRITABLE = new Set([
@@ -126,6 +130,7 @@ function fanSysfsPath(rel) {
 
 function getDriverStatus() {
   const platform = process.platform;
+  if (platform === "win32") return windows.getStatus();
   if (platform !== "linux") {
     return {
       platform,
@@ -203,6 +208,11 @@ function trySysfsWrite(relName, value) {
     return { ok: false, error: "Invalid sysfs target" };
   }
 
+  if (process.platform === "win32") {
+    const allowed = relName.startsWith("fan/") ? FAN_WRITABLE.has(relName.slice(4)) : WRITABLE.has(relName);
+    return allowed ? windows.write(relName, value) : { ok: false, error: "Invalid sysfs target" };
+  }
+
   if (relName.startsWith("fan/")) {
     const rel = relName.slice(4);
     if (!FAN_WRITABLE.has(rel)) {
@@ -236,6 +246,11 @@ function trySysfsWrite(relName, value) {
 function trySysfsRead(relName) {
   if (typeof relName !== "string" || !relName) {
     return { ok: false, error: "Invalid sysfs target" };
+  }
+
+  if (process.platform === "win32") {
+    const allowed = relName.startsWith("fan/") ? FAN_READABLE.has(relName.slice(4)) : READABLE.has(relName);
+    return allowed ? windows.read(relName) : { ok: false, error: "Invalid sysfs target" };
   }
 
   if (relName.startsWith("fan/")) {

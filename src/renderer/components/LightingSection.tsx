@@ -839,54 +839,57 @@ export function LightingSection({ isActive }: Props) {
             </div>
           </div>
 
-          <div className="light-toggles">
-            <div className="light-lock-row">
-              <div className="light-lock-row__copy">
-                <span className="light-lock-row__title">Mute light</span>
-                <span className="light-lock-row__sub">Hardware mute LED</span>
+          {/* Windows: the audio driver owns the mute LED and nothing dims the keyboard on idle. */}
+          {window.omenShell?.platform === "win32" ? null : (
+            <div className="light-toggles">
+              <div className="light-lock-row">
+                <div className="light-lock-row__copy">
+                  <span className="light-lock-row__title">Mute light</span>
+                  <span className="light-lock-row__sub">Hardware mute LED</span>
+                </div>
+                <button
+                  type="button"
+                  className="switch"
+                  aria-pressed={muteLedOn}
+                  aria-label="Mute light"
+                  disabled={!canWrite}
+                  onClick={() => void toggleMuteLight()}
+                >
+                  <span className="switch__knob" />
+                </button>
               </div>
-              <button
-                type="button"
-                className="switch"
-                aria-pressed={muteLedOn}
-                aria-label="Mute light"
-                disabled={!canWrite}
-                onClick={() => void toggleMuteLight()}
-              >
-                <span className="switch__knob" />
-              </button>
-            </div>
-            <div className="light-lock-row">
-              <div className="light-lock-row__copy">
-                <span className="light-lock-row__title">Keep brightness on idle</span>
-                <span className="light-lock-row__sub">Don’t dim when idle</span>
+              <div className="light-lock-row">
+                <div className="light-lock-row__copy">
+                  <span className="light-lock-row__title">Keep brightness on idle</span>
+                  <span className="light-lock-row__sub">Don’t dim when idle</span>
+                </div>
+                <button
+                  type="button"
+                  className="switch"
+                  aria-pressed={brightnessLock}
+                  aria-label="Brightness lock"
+                  disabled={!canWrite}
+                  onClick={() => {
+                    const next = !brightnessLock;
+                    setBrightnessLock(next);
+                    if (!api || !canWrite) return;
+                    void (async () => {
+                      const r = await api.sysfsWrite("brightness_lock", next ? "1" : "0");
+                      if (!r.ok) {
+                        setBrightnessLock(!next);
+                        setAnimHint(r.error ?? "Could not set brightness lock.");
+                        return;
+                      }
+                      setAnimHint(null);
+                      window.setTimeout(() => void applyLightingFromSysfs(), 150);
+                    })();
+                  }}
+                >
+                  <span className="switch__knob" />
+                </button>
               </div>
-              <button
-                type="button"
-                className="switch"
-                aria-pressed={brightnessLock}
-                aria-label="Brightness lock"
-                disabled={!canWrite}
-                onClick={() => {
-                  const next = !brightnessLock;
-                  setBrightnessLock(next);
-                  if (!api || !canWrite) return;
-                  void (async () => {
-                    const r = await api.sysfsWrite("brightness_lock", next ? "1" : "0");
-                    if (!r.ok) {
-                      setBrightnessLock(!next);
-                      setAnimHint(r.error ?? "Could not set brightness lock.");
-                      return;
-                    }
-                    setAnimHint(null);
-                    window.setTimeout(() => void applyLightingFromSysfs(), 150);
-                  })();
-                }}
-              >
-                <span className="switch__knob" />
-              </button>
             </div>
-          </div>
+          )}
 
           {animMode === "gradient" ? (
             <p className="lighting-anim-card__note">Gradient uses the colors already on the keyboard.</p>

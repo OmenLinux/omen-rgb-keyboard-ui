@@ -41,7 +41,7 @@ export function App() {
       return;
     }
 
-    const driverUsable = status.platform === "linux" && status.sysfsReady;
+    const driverUsable = status.sysfsReady;
     if (!driverUsable) {
       driverPromptedRef.current = true;
       setDriverSetupOpen(true);

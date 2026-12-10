@@ -29,3 +29,59 @@ jobs:
 
       - name: Build renderer
         run: npm run build:renderer
+
+  # Builds the installers for pull requests and branches without publishing
+  # them. Pushes to main are packaged by release.yml.
+  package:
+    if: github.ref != 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            targets: --linux AppImage deb
+            name: omen-ui-linux
+          - os: windows-latest
+            targets: --win nsis
+            name: omen-ui-windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux packaging deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm fakeroot dpkg
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Get the Windows driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch-driver.ps1
+
+      - name: Package
+        run: |
+          npm run build:renderer
+          npx electron-builder ${{ matrix.targets }} --publish never
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+

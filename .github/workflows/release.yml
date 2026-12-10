@@ -64,6 +64,11 @@ jobs:
           echo "sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "Release version $VERSION (commit $SHORT_SHA)"
 
+      - name: Get the Windows driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/fetch-driver.ps1
+
       - name: Build & publish
         run: npm run ${{ matrix.script }}
         env:

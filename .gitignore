@@ -1,5 +1,8 @@
 node_modules/
 
+# Windows driver copied in by scripts/copy-driver.js
+/driver/
+
 # ACPI table dumps (acpidump); do not commit
 /*.dat
 

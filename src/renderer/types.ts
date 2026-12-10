@@ -44,12 +44,14 @@ export type SystemVitals = {
   netDownMbps: number | null;
   fanRpm: number | null;
   cpuSpeedGhz: number | null;
-  topProcesses: { name: string; cpuPct: number; gpuPct: number; ramMb: number }[];
+  topProcesses: { pid?: number; name: string; cpuPct: number; gpuPct: number; ramMb: number }[];
   networkByProcess: NetworkProcessRow[];
 };
 
 export type OmenSystemApi = {
   getMetrics: () => Promise<SystemVitals>;
+  endProcess?: (pid: number) => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
+  openTaskManager?: () => Promise<{ ok: boolean }>;
 };
 
 export type OptimusMode = "nvidia" | "integrated" | "hybrid";
@@ -60,6 +62,8 @@ export type OptimusStatus = {
   daemonActive: boolean;
   currentMode: OptimusMode | null;
   nextMode: OptimusMode | null;
+  /** Windows only: the modes this laptop can switch to right now. */
+  availableModes?: OptimusMode[];
   message: string;
   repoUrl: string;
   rawStatus?: string | null;
@@ -142,7 +146,8 @@ export type OmenDriverApi = {
   launchInstallHelper: () => Promise<{ ok: boolean; terminal?: string; error?: string }>;
   installDriverOneClick: () => Promise<{
     ok: boolean;
-    method?: "pkexec" | "terminal";
+    method?: "pkexec" | "terminal" | "uac";
+    message?: string;
     terminal?: string;
     error?: string;
   }>;

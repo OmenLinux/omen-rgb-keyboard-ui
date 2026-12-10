@@ -1,43 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { OptimusMode, OptimusStatus } from "../types";
+import { GraphicsSectionWindows } from "./GraphicsSectionWindows";
+import { MODE_CARDS, modeLabel } from "./graphicsModes";
 
 type Props = {
   isActive: boolean;
   onToast?: (msg: string) => void;
 };
-
-const MODE_CARDS: {
-  id: OptimusMode;
-  title: string;
-  blurb: string;
-  detail: string;
-}[] = [
-  {
-    id: "integrated",
-    title: "Battery",
-    blurb: "iGPU only",
-    detail: "Best battery life. NVIDIA stays off.",
-  },
-  {
-    id: "hybrid",
-    title: "Hybrid",
-    blurb: "iGPU + NVIDIA on demand",
-    detail: "Desktop on iGPU. Games can use NVIDIA.",
-  },
-  {
-    id: "nvidia",
-    title: "Performance",
-    blurb: "NVIDIA GPU",
-    detail: "Full NVIDIA power. Uses more battery.",
-  },
-];
-
-function modeLabel(mode: OptimusMode | null | undefined): string {
-  if (mode === "integrated") return "Battery (iGPU)";
-  if (mode === "hybrid") return "Hybrid";
-  if (mode === "nvidia") return "Performance (NVIDIA)";
-  return "Unknown";
-}
 
 type OptimusBridge = {
   getStatus: () => Promise<OptimusStatus>;
@@ -132,7 +101,14 @@ function resolveOptimusBridge(): OptimusBridge | null {
   return null;
 }
 
-export function GraphicsSection({ isActive, onToast }: Props) {
+export function GraphicsSection(props: Props) {
+  if (window.omenShell?.platform === "win32") {
+    return props.isActive ? <GraphicsSectionWindows onToast={props.onToast} /> : null;
+  }
+  return <GraphicsSectionLinux {...props} />;
+}
+
+function GraphicsSectionLinux({ isActive, onToast }: Props) {
   const [api, setApi] = useState<OptimusBridge | null>(() => resolveOptimusBridge());
   const [status, setStatus] = useState<OptimusStatus | null>(null);
   const [busy, setBusy] = useState(false);

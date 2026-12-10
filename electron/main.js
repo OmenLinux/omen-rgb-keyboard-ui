@@ -1,10 +1,13 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, clipboard, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeTheme, clipboard, shell, dialog } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn, spawnSync } = require("child_process");
+const { spawn, spawnSync, execFile } = require("child_process");
 const driver = require("./driver");
 const optimus = require("./optimus");
+const gpuWindows = require("./gpuWindows");
+const installWindows = require("./installWindows");
+const metricsWindows = require("./metricsWindows");
 const { setupAutoUpdater } = require("./updater");
 const { getMachineModelLabel } = require("./machineModel");
 const { getSystemMetrics } = require("./systemMetrics");
@@ -129,7 +132,93 @@ ipcMain.handle("shell-get-machine-model", () => {
 
 ipcMain.handle("driver-get-status", () => driver.getDriverStatus());
 
-ipcMain.handle("system-get-metrics", () => getSystemMetrics());
+/** PID to name for recently listed processes. */
+const listedProcesses = new Map();
+
+ipcMain.handle("system-get-metrics", async () => {
+  const metrics = getSystemMetrics();
+  if (process.platform !== "win32") return metrics;
+  // Windows has no hwmon: temperature and fan speed come from the driver service.
+  const number = async (name) => {
+    const r = await driver.trySysfsRead(name);
+    const n = r.ok ? Number.parseInt(r.value, 10) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const live = await metricsWindows.sample();
+  for (const p of live?.processes ?? []) {
+    listedProcesses.delete(p.pid);
+    listedProcesses.set(p.pid, p.name);
+  }
+  while (listedProcesses.size > 64) listedProcesses.delete(listedProcesses.keys().next().value);
+  const mbps = (bytes) => Math.round((bytes * 8) / 1e5) / 10;
+  const activity = live
+    ? {
+        cpuUtilPct: Math.round(live.cpu),
+        netDownMbps: mbps(live.netDown),
+        netUpMbps: mbps(live.netUp),
+        topProcesses: live.processes.map((p) => ({
+          pid: p.pid,
+          name: p.name,
+          cpuPct: p.cpu,
+          gpuPct: p.gpu,
+          ramMb: p.ramMb,
+        })),
+      }
+    : {};
+  const cpuTempC = await number("fan/cpu_temp");
+  const rpms = [await number("fan/cpu_fan_rpm"), await number("fan/gpu_fan_rpm")].filter((n) => n > 0);
+  return {
+    ...metrics,
+    ...activity,
+    cpuTempC: cpuTempC ?? metrics.cpuTempC,
+    fanRpm: rpms.length ? Math.round(rpms.reduce((a, b) => a + b, 0) / rpms.length) : metrics.fanRpm,
+  };
+});
+
+// The image name (without .exe) currently running under a PID, or null.
+function imageName(pid) {
+  const tasklist = path.join(process.env.SystemRoot || "C:\Windows", "System32", "tasklist.exe");
+  return new Promise((resolve) => {
+    execFile(tasklist, ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (error, stdout) => {
+      const match = !error && /^"([^"]*)"/.exec(stdout);
+      resolve(match ? match[1].replace(/\.exe$/i, "") : null);
+    });
+  });
+}
+
+ipcMain.handle("system-end-process", async (_e, pid) => {
+  if (process.platform !== "win32" || !Number.isInteger(pid) || pid <= 4) return { ok: false, error: "Not allowed" };
+  if (app.getAppMetrics().some((m) => m.pid === pid)) return { ok: false, error: "That is this app" };
+  // Only processes this app has listed can be ended.
+  const name = listedProcesses.get(pid);
+  if (!name) return { ok: false, error: "That process is no longer listed" };
+
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    buttons: ["Cancel", "End task"],
+    defaultId: 0,
+    cancelId: 0,
+    message: `End ${name} (PID ${pid})?`,
+    detail: "Unsaved work in that program will be lost.",
+  });
+  if (response !== 1) return { ok: false, cancelled: true };
+
+  // It may have exited, and the PID been reused, while the dialog was open.
+  const running = await imageName(pid);
+  if (running?.toLowerCase() !== name.toLowerCase()) return { ok: false, error: "That process already exited" };
+  try {
+    process.kill(pid);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.code === "EPERM" ? "Windows denied access to that process" : e.message };
+  }
+});
+
+ipcMain.handle("system-open-task-manager", async () => {
+  if (process.platform !== "win32") return { ok: false };
+  const taskmgr = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "Taskmgr.exe");
+  return { ok: !(await shell.openPath(taskmgr)) };
+});
 
 ipcMain.handle("driver-copy-text", (_e, text) => {
   if (typeof text !== "string") return { ok: false };
@@ -156,6 +245,7 @@ ipcMain.handle("driver-sysfs-read", (_e, name) => {
 ipcMain.handle("driver-launch-install-helper", () => launchInstallHelperTerminal());
 
 ipcMain.handle("driver-install-one-click", () => {
+  if (process.platform === "win32") return installWindows.install();
   if (process.platform !== "linux") {
     return { ok: false, error: "Linux only." };
   }
@@ -190,10 +280,13 @@ ipcMain.handle("driver-install-one-click", () => {
   };
 });
 
-ipcMain.handle("optimus-get-status", () => optimus.getOptimusStatus());
+ipcMain.handle("optimus-get-status", () =>
+  process.platform === "win32" ? gpuWindows.getStatus() : optimus.getOptimusStatus(),
+);
 
 ipcMain.handle("optimus-switch", (_e, mode) => {
   if (typeof mode !== "string") return { ok: false, error: "Bad mode" };
+  if (process.platform === "win32") return gpuWindows.switchMode(mode);
   return optimus.switchOptimusMode(mode, { noConfirm: true });
 });
 

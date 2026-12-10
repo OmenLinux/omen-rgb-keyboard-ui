@@ -16,7 +16,7 @@
     "build:renderer": "vite build",
     "start": "electron .",
     "pack": "npm run build:renderer && electron-builder --dir",
-    "build:win": "npm run build:renderer && electron-builder --win nsis --publish never",
+    "build:win": "node scripts/copy-driver.js && npm run build:renderer && electron-builder --win nsis --publish never",
     "build:linux": "npm run build:renderer && electron-builder --linux AppImage deb --publish never",
     "release:win": "npm run build:renderer && electron-builder --win nsis --publish always",
     "release:linux": "npm run build:renderer && electron-builder --linux AppImage deb --publish always"
@@ -46,6 +46,9 @@
     "directories": {
       "output": "dist"
     },
+    "asarUnpack": [
+      "electron/scripts/*.ps1"
+    ],
     "files": [
       "electron/**/*",
       "dist/renderer/**/*",
@@ -55,6 +58,12 @@
       "icon": "electron/icon.png",
       "target": [
         "nsis"
+      ],
+      "extraResources": [
+        {
+          "from": "driver",
+          "to": "driver"
+        }
       ],
       "artifactName": "${productName}-${version}-Setup.${ext}"
     },
@@ -78,7 +87,8 @@
     ],
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": false
     }
   }
 }

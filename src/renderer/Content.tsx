@@ -90,7 +90,7 @@ export function Content({ activeView, onNavigate }: Props) {
     power === "eco" ? "Quiet" : power === "balanced" ? "Balanced" : "Performance";
 
   const lightingSummary =
-    status?.platform !== "linux"
+    !status?.supported
       ? "Preview"
       : status.sysfsReady
         ? status.sysfsWritable
@@ -314,7 +314,7 @@ export function Content({ activeView, onNavigate }: Props) {
               <tbody>
                 {(m.topProcesses.length ? m.topProcesses : [{ name: "—", cpuPct: 0, gpuPct: 0, ramMb: 0 }]).map(
                   (row, idx) => (
-                  <tr key={`${row.name}-${idx}`}>
+                  <tr key={row.pid ?? `${row.name}-${idx}`}>
                     <td>
                       <span className="proc-ico">{procInitial(row.name)}</span>
                     </td>
@@ -331,7 +331,17 @@ export function Content({ activeView, onNavigate }: Props) {
                         type="button"
                         className="block-ico"
                         aria-label={`End task ${row.name}`}
-                        onClick={() => toast(`End task: ${row.name} (not implemented)`)}
+                        onClick={() => {
+                          const end = window.omenSystem?.endProcess;
+                          if (window.omenShell?.platform !== "win32" || !end || row.pid == null) {
+                            toast(`End task: ${row.name} (not implemented)`);
+                            return;
+                          }
+                          void end(row.pid).then((r) => {
+                            if (r.ok) toast(`Ended ${row.name}`);
+                            else if (!r.cancelled) toast(r.error ?? `Couldn't end ${row.name}`);
+                          });
+                        }}
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <circle cx="12" cy="12" r="10" />
@@ -343,7 +353,14 @@ export function Content({ activeView, onNavigate }: Props) {
                 ))}
               </tbody>
             </table>
-            <a href="#" className="proc-tm" onClick={(e) => e.preventDefault()}>
+            <a
+              href="#"
+              className="proc-tm"
+              onClick={(e) => {
+                e.preventDefault();
+                void window.omenSystem?.openTaskManager?.();
+              }}
+            >
               Open Task Manager
             </a>
           </div>

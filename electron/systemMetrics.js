@@ -126,17 +126,10 @@ function diskInfo() {
 
 function storageSubtitle() {
   if (process.platform === "win32") {
-    const r = spawnSync("wmic", ["logicaldisk", "where", "DeviceID='C:'", "get", "FreeSpace,Size", "/value"], {
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    if (r.status !== 0 || !r.stdout) return "C: —";
-    const free = r.stdout.match(/FreeSpace=(\d+)/)?.[1];
-    const size = r.stdout.match(/Size=(\d+)/)?.[1];
-    if (!free || !size) return "C: —";
-    const f = Number(free) / 1024 ** 3;
-    const t = Number(size) / 1024 ** 3;
-    return `C: ${f.toFixed(1)} GB free of ${t.toFixed(1)} GB`;
+    // wmic is gone from current Windows; statfs already has the numbers.
+    const d = diskInfo();
+    if (!d.storageTotalGb) return "C: —";
+    return `C: ${d.storageFreeGb.toFixed(1)} GB free of ${d.storageTotalGb.toFixed(1)} GB`;
   }
   const r = spawnSync("df", ["-h", "--output=avail,size,target", "/"], { encoding: "utf8", timeout: 3000 });
   if (r.status !== 0 || !r.stdout) return `${diskInfo().storageLabel} —`;

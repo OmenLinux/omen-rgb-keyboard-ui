@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("omenShell", {
 
 contextBridge.exposeInMainWorld("omenSystem", {
   getMetrics: () => ipcRenderer.invoke("system-get-metrics"),
+  endProcess: (pid) => ipcRenderer.invoke("system-end-process", pid),
+  openTaskManager: () => ipcRenderer.invoke("system-open-task-manager"),
 });
 
 contextBridge.exposeInMainWorld("omenDriver", {
