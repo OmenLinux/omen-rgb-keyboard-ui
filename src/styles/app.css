@@ -4084,6 +4084,11 @@ button:focus-visible,
   max-width: 860px;
 }
 
+.gfx-banner.driver-missing {
+  flex-shrink: 0;
+  margin: 10px 20px 0;
+}
+
 .gfx-banner {
   display: flex;
   align-items: center;

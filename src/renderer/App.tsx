@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewId } from "./types";
 import { Content } from "./Content";
 import { AppAtmosphere } from "./components/AppAtmosphere";
+import { DriverMissingBanner } from "./components/DriverMissingBanner";
 import { DriverWelcomeCard, readDriverSetupSkipped, writeDriverSetupSkipped } from "./components/DriverWelcomeCard";
 import { useDriver } from "./driverContext";
 import { IntroOverlay } from "./components/IntroOverlay";
@@ -79,6 +80,7 @@ export function App() {
           <Sidebar activeView={activeView} onSelect={setActiveView} />
           <main className="main" id="main" data-active-view={activeView}>
             <UpdateBanner />
+            <DriverMissingBanner hidden={driverSetupOpen} />
             <MainTabs activeView={activeView} onSelect={setActiveView} />
             <Content activeView={activeView} onNavigate={setActiveView} />
             <footer className="main-footer">
